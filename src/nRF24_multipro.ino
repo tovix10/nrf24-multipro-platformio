@@ -3,6 +3,7 @@
  * FIRMWARE TRANSMITTER MULTIPROTOCOL + CUSTOM RX UNIVERSAL HYBRID (MICROZONE)
  * ============================================================================
  * Berbasis       : goebish/nrf24_multipro + Integrasi Protokol CustomRX (FHSS)
+ * Frekuensi      : CustomRX Sweetspot Anti-WiFi (Bind Ch 98 | FHSS 4-Ch: 84-99)
  * Ditujukan Untuk:
  *   1. Drone mainan pabrikan berbasis NRF24L01 / XN297 (Eachine E010, H8,
  *      Syma, Bayang, WLToys, CX-10, dll.)
@@ -28,7 +29,7 @@
  *    - Sinyal PPM -> Pin D2 (Pasang resistor Pull-Up 10k Ohm dari D2 ke VCC)
  *    - GND Remote -> GND Arduino (Common Ground)
  *
- * 3. INDIKATOR LED & BUZZER (Mirip Firmware TX Custom V930):
+ * 3. INDIKATOR LED & BUZZER:
  *    - LED Merah (DISARM / Status Multiprotocol) -> Pin D13 (LED L onboard / ekst.)
  *    - LED Hijau/Biru (ARMED / Aktif CustomRX)   -> Pin D6 (+ Resistor 220-330 Ohm ke GND)
  *    - Buzzer Alarm & Notifikasi                 -> Pin D8 (Kaki + ke D8, kaki - ke GND)
@@ -43,29 +44,25 @@
  *    - Protokol terakhir   : Biarkan semua stik di tengah (otomatis dari EEPROM)
  *    (Pastikan saklar D/R di posisi penuh 100% & MIX di NOR saat memilih protokol)
  *
- * B. CARA BINDING RX CUSTOM BARU (10 Detik di Channel 10, Alamat "BIND0"):
+ * B. CARA BINDING RX CUSTOM BARU (10 Detik di Channel 98, Alamat "BIND0"):
  *    1. Pastikan protokol aktif sudah di Custom RX (atau tahan stik menjauh).
  *    2. Naikkan KEDUA saklar bahu CH.5 = ATAS dan CH.6 = ATAS sebelum power ON.
  *    3. Nyalakan RX (jumper D2 RX ke GND) lalu nyalakan remote Microzone.
  *    4. LED Merah & Hijau berkedip bergantian + Buzzer berbunyi selama 10 detik.
- *    5. Setelah selesai, turunkan CH.5 ke BAWAH untuk membuka kunci pengaman.
+ *    5. Setelah selesai, turunkan CH.5 & CH.6 ke BAWAH sebelum dipakai.
  *
  * C. FUNGSI SAKLAR MICROZONE SAAT MODE CUSTOM RX:
- *    [SAKLAR CH.5 - 3 Posisi (Arming & Tipe Motor)]:
- *    - BAWAH  : DISARM (Motor terkunci aman, LED Merah nyala)
- *    - TENGAH : ARM -> Mode ESC Brushless (motorType = 0, LED Hijau nyala)
- *    - ATAS   : ARM -> Mode MOSFET Brushed (motorType = 1, LED Hijau nyala)
- *    *Keamanan: Arming ditolak jika gas belum nol! Ganti ESC/MOSFET wajib Disarm dulu.
+ *    [SAKLAR CH.5 - 3 Posisi (Arming & Tipe Motor + Jeda 250ms)]:
+ *    - BAWAH  : DISARM instan (Motor terkunci aman, LED Merah nyala)
+ *    - TENGAH : ARM -> Mode MOSFET Brushed (motorType = 1, LED Hijau nyala)
+ *    - ATAS   : ARM -> Mode ESC Brushless  (motorType = 0, LED Hijau nyala)
+ *    *Keamanan: Arming ditolak jika gas belum nol!
  *
- *    [SAKLAR CH.6 - 3 Posisi (Mode Kendaraan - hanya bisa diganti saat DISARM)]:
- *    - BAWAH  : Mode 1 (Pesawat Normal; aktifkan saklar MIX+ELEVON di bodi
- *               Microzone untuk otomatis menjadi pesawat Jet/Delta Wing!)
- *    - TENGAH : Mode 2 (Pesawat Diferensial 2 Motor - wajib MIX = NOR)
- *    - ATAS   : Mode 4 (Mobil RC Propo + AUX1 Lampu + AUX2 Musik - wajib MIX = NOR)
- *
- *    [SAKLAR PANEL BAWAH MICROZONE]:
- *    - SERVO REVERSER (AIL/ELE/THR/RUD) : Langsung membalik arah sinyal PPM.
- *    - MIX / V-TAIL / ELEVON            : Gunakan di Mode 1 untuk sayap Delta.
+ *    [SAKLAR CH.6 - 2 Posisi Taktil (Ganti Mode 1 -> 2 -> 3 -> 1 saat DISARM)]:
+ *    - Geser BAWAH -> ATAS untuk maju 1 mode (tersimpan di EEPROM):
+ *      * Mode 1 (1x Bip) : Pesawat Normal / Elevon (auxFlag = 1)
+ *      * Mode 2 (2x Bip) : Diferensial 2 Motor     (auxFlag = 2, MIX = NOR)
+ *      * Mode 3 (3x Bip) : Mobil RC Propo          (auxFlag = 4, MIX = NOR)
  * ============================================================================
  */
 
@@ -77,8 +74,8 @@
 // ============================================================================
 // 0. PANEL KONFIGURASI MASTER (UBAH DI SINI SEBELUM UPLOAD)
 // ============================================================================
-// Setel ke 1 saat debugging di meja (Serial Monitor 115200 bps aktif + Cek NRF).
-// WAJIB setel ke 0 saat sudah final/terbang agar hemat Flash/RAM & bebas lag!
+// Setel ke 1 untuk cek [PPM] OK! di Serial Monitor (115200 bps).
+// Setelah hasil PPM terbukti normal, WAJIB ubah ke 0 untuk versi final!
 #define AKTIFKAN_SERIAL 0
 
 #if AKTIFKAN_SERIAL == 0
@@ -89,7 +86,7 @@
 // Konfigurasi Tipe Buzzer pada Pin D8:
 // true  = Buzzer Pasif (menggunakan fungsi tone() di frekuensi 2500 Hz)
 // false = Buzzer Aktif (2 kaki standar, cukup diberi tegangan HIGH/LOW)
-const bool PAKE_BUZZER_PASIF = true;
+const bool PAKE_BUZZER_PASIF = false;
 const int  FREKUENSI_BUZZER  = 2500;
 
 // Pembalik Arah Saklar CH.5 dan CH.6 (Ubah ke true jika posisi Bawah/Atas terbalik)
@@ -138,7 +135,7 @@ enum chan_order {
     THROTTLE, // CH3 Microzone: Gas / Daya Angkat (Stik Kiri Vertikal)
     RUDDER,   // CH4 Microzone: Putar Haluan Kiri / Kanan (Yaw)
     AUX1,     // CH5 Microzone: Saklar Bahu Kiri 3-Posisi (Arm/Disarm & MotorType di CustomRX)
-    AUX2,     // CH6 Microzone: Saklar Bahu Kanan 3-Posisi (Mode Kendaraan di CustomRX / Flip di E010)
+    AUX2,     // CH6 Microzone: Saklar Bahu Kanan 2-Posisi (Mode Kendaraan di CustomRX / Flip di E010)
     AUX3,     // CH7 (Cadangan)
     AUX4,     // CH8 (Cadangan)
     AUX5,     // CH9 (Cadangan)
@@ -178,12 +175,12 @@ enum {
     PROTO_FQ777124,          // FQ777-124 Pocket Drone
     PROTO_E010,              // Eachine E010, NiHui NH-010, JJRC H36 mini
     PROTO_BAYANG_SILVERWARE, // Bayang Silverware dengan telemetri FrSky
-    PROTO_CUSTOM_RX,         // [BARU] Protokol Custom RX Universal Hybrid (FHSS 4-Ch)
+    PROTO_CUSTOM_RX,         // Protokol Custom RX Universal Hybrid (FHSS 4-Ch 84-99)
     PROTO_END
 };
 
 // Alamat Penyimpanan EEPROM Bawaan Multiprotocol (Byte 0 s/d 4)
-// Catatan: CustomRX menggunakan alamat EEPROM terpisah (Byte 20 s/d 26) agar tidak bentrok!
+// Catatan: CustomRX menggunakan alamat EEPROM terpisah (Byte 20 s/d 28) agar tidak bentrok!
 enum {
     ee_PROTOCOL_ID = 0, // Menyimpan ID protokol terakhir yang dipakai
     ee_TXID0,           // Byte 1 ID Transmitter multiprotocol
@@ -209,7 +206,7 @@ static bool reset = true;             // Pemicu inisialisasi saat baru menyala
 volatile uint16_t Servo_data[12];     // Buffer mentah hasil ukur Timer1 pada ISR
 static uint16_t ppm[12] = {
     PPM_MID, PPM_MID, PPM_MIN, PPM_MID, // AIL=1500, ELE=1500, THR=1000, RUD=1500
-    PPM_MIN, PPM_MIN,                   // CH5=1000 (DISARM), CH6=1000 (Mode 1)
+    PPM_MIN, PPM_MIN,                   // CH5=1000 (DISARM), CH6=1000 (OFF)
     PPM_MID, PPM_MID, PPM_MID, PPM_MID, PPM_MID, PPM_MID
 };
 
@@ -235,7 +232,6 @@ void beepBlocking(unsigned int duration) {
 }
 
 // Fungsi Diagnostik Hardware NRF24L01 (Aktif jika AKTIFKAN_SERIAL == 1)
-// Memeriksa seluruh register inti NRF24 lewat Software SPI untuk memastikan modul sehat
 bool cekRegisterNRF24(const char* label) {
     uint8_t regConfig  = NRF24L01_ReadReg(NRF24L01_00_CONFIG);
     uint8_t regEnAA    = NRF24L01_ReadReg(NRF24L01_01_EN_AA);
@@ -259,7 +255,6 @@ bool cekRegisterNRF24(const char* label) {
     Serial.print(F("  DYNPD    (0x1C) : 0x")); Serial.println(regDynpd, HEX);
     Serial.print(F("  FEATURE  (0x1D) : 0x")); Serial.println(regFeature, HEX);
 
-    // Jika STATUS atau CONFIG terbaca 0x00 atau 0xFF, berarti SPI putus atau NRF mati/kurang daya
     bool nrfSehat = !(regStatus == 0x00 || regStatus == 0xFF || regConfig == 0xFF);
     if (!nrfSehat) {
         Serial.println(F("[FATAL] NRF24L01 TIDAK MERESPON SPI! Cek kabel D3/D4/D5/A0/A1 & power 3.3V!"));
@@ -270,7 +265,7 @@ bool cekRegisterNRF24(const char* label) {
     return nrfSehat;
 }
 
-// Deklarasi fungsi protokol CustomRX (berada di file CustomRX.ino)
+// Deklarasi fungsi protokol CustomRX (berada di file Customrx.ino)
 void CustomRX_init();
 uint32_t process_CustomRX();
 
@@ -311,18 +306,17 @@ void setup() {
     NRF24L01_Reset();
     NRF24L01_Initialize();
     if (!cekRegisterNRF24("Inisialisasi Awal (Boot)")) {
-        // Bunyikan 3x bip peringatan jika NRF bermasalah saat booting
         for (uint8_t i = 0; i < 3; i++) {
             beepBlocking(120);
             delay(100);
         }
     }
 
-    // Aktifkan Interrupt pembaca sinyal PPM pada Pin D2
-    attachInterrupt(digitalPinToInterrupt(PPM_pin), ISR_ppm, CHANGE);
+    // Aktifkan Interrupt pembaca sinyal PPM mode FALLING (kebal pulsa Throttle rendah)
     TCCR1A = 0;             // Reset Timer1
     TCCR1B = 0;
     TCCR1B |= (1 << CS11);  // Prescaler 8 -> 0.5 us per tick @ 16MHz (1 us @ 8MHz)
+    attachInterrupt(digitalPinToInterrupt(PPM_pin), ISR_ppm, FALLING);
 
     set_txid(false); // Muat ID Transmitter multiprotocol dari EEPROM
 }
@@ -422,12 +416,12 @@ void set_txid(bool renew) {
 }
 
 void selectProtocol() {
-    // Tunggu 10 frame sinyal PPM valid (~200ms) agar bacaan stik stabil
+    // Tunggu 10 frame sinyal PPM penuh valid (~200ms) agar bacaan stik & saklar stabil
     Serial.println(F("[PPM] Menunggu sinyal PPM valid dari remote Microzone..."));
     ppm_ok = false;
     uint8_t count = 10;
     while (count) {
-        while (!ppm_ok) {} // Menunggu interrupt PPM
+        while (!ppm_ok) {} // Menunggu interrupt frame PPM lengkap (CH1-CH6)
         update_ppm();
         if (ppm[AUX8] < PPM_MAX_COMMAND)
             count--;
@@ -441,10 +435,12 @@ void selectProtocol() {
     Serial.print(F(" CH5:"));        Serial.print(ppm[AUX1]);
     Serial.print(F(" CH6:"));        Serial.println(ppm[AUX2]);
 
+    // Muat protokol terakhir sebagai nilai bawaan aman (mencegah reset ke ID 0)
+    current_protocol = constrain(EEPROM.read(ee_PROTOCOL_ID), 0, PROTO_END - 1);
+
     // ===== DETEKSI KOMBINASI STIK SAAT POWER-ON =====
 
     // [PRIORITAS 1] Kedua stik didorong MENJAUH (Rudder Kiri + Aileron Kanan) -> Custom RX Universal
-    // WAJIB diletakkan di atas cek Rudder Kiri tunggal agar tidak tertangkap oleh set_txid(true)!
     if (ppm[RUDDER] < PPM_MIN_COMMAND && ppm[AILERON] > PPM_MAX_COMMAND)
         current_protocol = PROTO_CUSTOM_RX;
 
@@ -452,7 +448,7 @@ void selectProtocol() {
     else if (ppm[RUDDER] < PPM_MIN_COMMAND && ppm[AILERON] < PPM_MIN_COMMAND)
         current_protocol = PROTO_BAYANG_SILVERWARE;
 
-    // Rudder Kiri saja -> Acak ulang Transmitter ID multiprotocol
+    // Rudder Kiri saja -> Acak ulang Transmitter ID, protokol tetap pakai yang terakhir di EEPROM
     else if (ppm[RUDDER] < PPM_MIN_COMMAND)
         set_txid(true);
 
@@ -520,11 +516,7 @@ void selectProtocol() {
     else if (ppm[AILERON] < PPM_MIN_COMMAND)
         current_protocol = PROTO_CX10_GREEN;
 
-    // Stik Netral -> Muat protokol terakhir yang tersimpan di EEPROM
-    else
-        current_protocol = constrain(EEPROM.read(ee_PROTOCOL_ID), 0, PROTO_END - 1);
-
-    // Simpan protokol aktif ke EEPROM
+    // Simpan protokol aktif ke EEPROM (hanya tulis jika berubah)
     EEPROM.update(ee_PROTOCOL_ID, current_protocol);
 
     Serial.print(F("[PROTO] Protokol Terpilih (ID "));
@@ -533,9 +525,7 @@ void selectProtocol() {
     else if (current_protocol == PROTO_E010) Serial.println(F("): EACHINE E010"));
     else Serial.println(F("): MULTIPROTOCOL DRONE"));
 
-    // Pengaman Throttle Awal: Untuk drone mainan, tunggu gas ditarik ke bawah dulu.
-    // (Untuk CustomRX, pengaman gas & saklar CH.5 dikelola langsung di CustomRX.ino
-    // agar mode binding via saklar CH5+CH6 tetap bisa dijalankan dengan mulus)
+    // Pengaman Throttle Awal untuk drone mainan (CustomRX dikelola di Customrx.ino)
     if (current_protocol != PROTO_CUSTOM_RX) {
         while (ppm[THROTTLE] > PPM_SAFE_THROTTLE) {
             digitalWrite(PIN_LED_MERAH, LOW);
@@ -544,7 +534,7 @@ void selectProtocol() {
         }
         digitalWrite(PIN_LED_MERAH, HIGH);
         digitalWrite(PIN_LED_HIJAU, LOW);
-        beepBlocking(120); // 1x bip pendek tanda mode drone mainan siap
+        beepBlocking(120);
     }
 }
 
@@ -601,13 +591,13 @@ void init_protocol() {
             FQ777124_bind();
             break;
         case PROTO_CUSTOM_RX:
-            CustomRX_init(); // Inisialisasi Custom RX Universal Hybrid (FHSS + Auto-ACK)
+            CustomRX_init();
             break;
     }
 }
 
 // ============================================================================
-// 8. PEMBACAAN SINYAL PPM (ATOMIC COPY & INTERRUPT SERVICE ROUTINE)
+// 8. PEMBACAAN SINYAL PPM (ATOMIC COPY & INTERRUPT MODE FALLING)
 // ============================================================================
 void update_ppm() {
     for (uint8_t ch = 0; ch < CHANNELS; ch++) {
@@ -626,24 +616,19 @@ void ISR_ppm() {
         #error "Hanya mendukung clock 8 MHz atau 16 MHz!"
     #endif
 
-    static unsigned int  pulse;
-    static unsigned long counterPPM;
-    static byte          chan;
+    // Mulai dari CHANNELS agar mengabaikan sisa frame pertama sebelum jeda sync
+    static byte chan = CHANNELS;
+    uint16_t counterPPM = TCNT1;
+    TCNT1 = 0;
 
-    counterPPM = TCNT1;
-    TCNT1      = 0;
-    ppm_ok     = false;
-
-    if (counterPPM < (510 << PPM_SCALE)) {          // Pulsa pemisah (< 510 us)
-        pulse = counterPPM;
-    } else if (counterPPM > (1910 << PPM_SCALE)) {  // Jeda akhir frame (> 1910 us)
+    if (counterPPM > (2500U << PPM_SCALE)) {        // Jeda akhir frame (> 2500 us)
         chan = 0;
-    } else {                                        // Durasi channel (510 - 2420 us)
+    } else if (counterPPM >= (600U << PPM_SCALE)) { // Durasi penuh 1 channel (600 - 2500 us)
         if (chan < CHANNELS) {
-            Servo_data[chan] = constrain((counterPPM + pulse) >> PPM_SCALE, PPM_MIN, PPM_MAX);
-            if (chan == 3)
-                ppm_ok = true; // 4 channel utama (AETR) sudah terbaca lengkap
+            Servo_data[chan] = constrain(counterPPM >> PPM_SCALE, PPM_MIN, PPM_MAX);
+            if (chan == 5)
+                ppm_ok = true; // Semua 6 channel Microzone (CH1-CH6) terbaca lengkap
+            chan++;
         }
-        chan++;
     }
 }
